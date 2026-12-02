@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
 
 from posthog.dataclasses import frozen
 
@@ -67,8 +66,8 @@ class DerivedLaunchArtifacts:
     bundle_bytes: bytes
     internal_sandbox_env: Mapping[str, str]
     clone_specs: tuple[RepositoryCloneSpec, ...]
-    extra_run_state: Mapping[str, Any]
-    state_entries: Mapping[str, Any]
+    extra_run_state: Mapping[str, object]
+    state_entries: Mapping[str, object]
     prompt_section: str
 
 

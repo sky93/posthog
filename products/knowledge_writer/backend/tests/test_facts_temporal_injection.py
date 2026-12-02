@@ -7,6 +7,7 @@ import json
 import base64
 import tempfile
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -72,6 +73,7 @@ from products.knowledge_writer.backend.temporal.publish_workflow import (
     settle_publication_activity,
     start_held_requests_activity,
 )
+from products.knowledge_writer.backend.temporal.pull_request_workflow import PullRequestInputs
 from products.knowledge_writer.facts_cli.tests.conftest import write_sample_aio_workspace
 from products.knowledge_writer.facts_cli.types import (
     CallerRole,
@@ -618,7 +620,7 @@ def test_writer_pull_request_settlement_runs_directly_in_python_without_sandbox(
 )
 def test_facts_guard_refuses_every_attack_vector(
     attack_name: str,
-    mutator,
+    mutator: Callable[[list[dict]], None],
     has_writer_change: bool,
     expected_refusal: str,
 ) -> None:
@@ -715,9 +717,9 @@ def test_server_commit_uploads_blobs_over_1_mib_before_creating_tree() -> None:
 
     calls: list[tuple[str, str, dict | None]] = []
 
-    def fake_api_request(method: str, path: str, **kwargs) -> MagicMock:
+    def fake_api_request(method: str, path: str, **kwargs: object) -> MagicMock:
         json_body = kwargs.get("json_body")
-        calls.append((method, path, json_body))
+        calls.append((method, path, json_body if isinstance(json_body, dict) else None))
         if method == "GET" and path.endswith("/git/commits/" + "b" * 40):
             return MagicMock(status_code=200, json=MagicMock(return_value={"tree": {"sha": "t" * 40}}))
         if method == "POST" and path.endswith("/git/blobs"):
@@ -863,9 +865,11 @@ async def test_two_repo_publish_workflow_partial_failed_and_idempotent_cross_lin
             "pr_url": "https://github.com/PostHog/posthog.com/pull/202",
         }
 
-    def fake_api_request(method: str, path: str, **kwargs) -> MagicMock:
+    def fake_api_request(method: str, path: str, **kwargs: object) -> MagicMock:
         if method == "PATCH" and "/pulls/101" in path:
-            patched_bodies.append((path, kwargs["json_body"]["body"]))
+            body_dict = kwargs["json_body"]
+            assert isinstance(body_dict, dict)
+            patched_bodies.append((path, str(body_dict["body"])))
             return MagicMock(status_code=200, json=MagicMock(return_value={"number": 101}))
         if method == "GET" and "/git/commits/" in path:
             return MagicMock(status_code=200, json=MagicMock(return_value={"tree": {"sha": "t" * 40}}))
@@ -897,15 +901,19 @@ async def test_two_repo_publish_workflow_partial_failed_and_idempotent_cross_lin
         texts={"contents/docs/ai-engineering/observability.mdx": old_doc_text},
     )
 
-    def fake_base_tree(_gh, repo: str, _sha: str, _paths, **_kw) -> BaseTree:
+    def fake_base_tree(_gh: object, repo: str, _sha: str, _paths: object, **_kw: object) -> BaseTree:
         return _base_facts_tree() if repo == "PostHog/context-mill" else docs_base_tree
 
-    def fake_read_artifact(_run_id, _task_id, _team_id, *, storage_path: str):
+    def fake_read_artifact(
+        _run_id: object, _task_id: object, _team_id: int, *, storage_path: str
+    ) -> tuple[bytes, dict, None]:
         if storage_path == "s3://facts-change":
             return facts_raw, {}, None
         return writer_raw, {}, None
 
-    def fake_update_state(_tid, _team_id, key: str, updater):
+    def fake_update_state(
+        _tid: object, _team_id: int, key: str, updater: Callable[[object], tuple[object, None]]
+    ) -> None:
         new_val, _ = updater(task_state.get(key))
         task_state[key] = new_val
 
@@ -955,7 +963,7 @@ async def test_two_repo_publish_workflow_partial_failed_and_idempotent_cross_lin
         fail_docs_pr["active"] = False
         watched_prs: list[tuple[str, int]] = []
 
-        async def fake_start_pr_wf(_client, pr_inputs) -> None:
+        async def fake_start_pr_wf(_client: object, pr_inputs: PullRequestInputs) -> None:
             watched_prs.append((pr_inputs.repository, pr_inputs.pull_request_number))
 
         with (
