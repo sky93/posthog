@@ -1176,6 +1176,7 @@ export class CdpApi {
             const compoundConfiguration = {
                 ...hogFlow,
                 ...configuration,
+                ...(isNewHogFlow && { id: 'new' }),
                 team_id: team.id,
             }
 

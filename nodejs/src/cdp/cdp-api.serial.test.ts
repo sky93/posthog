@@ -1,7 +1,7 @@
 // Serial: resets shared Postgres and relies on the reset-created default team.
 import { createInMemoryJobQueue, createMockJobQueue } from '../../tests/helpers/mocks/job-queue.mock'
 import { kafkaRecordsOn, mockProducer, mockProducerObserver } from '../../tests/helpers/mocks/producer.mock'
-import { mockFetch } from '../../tests/helpers/mocks/request.mock'
+import { mockFetch, mockInternalFetch } from '../../tests/helpers/mocks/request.mock'
 
 import { KafkaProducerObserver } from '~/tests/helpers/mocks/producer.spy'
 
@@ -1549,6 +1549,98 @@ describe('CDP API', () => {
 
         expect(res.status).toEqual(200)
         expect(res.body).toMatchObject({ errors: [], request_origins: expectedOrigins })
+    })
+
+    describe('with the test sender worker configured', () => {
+        const workerUrl = 'http://sandbox-worker.test'
+        const workerSecret = 'cdp-api-sandbox-test-secret'
+        let sandboxApp: express.Application
+        let sandboxServer: Server
+
+        beforeAll(() => {
+            const sandboxApi = new CdpApi(
+                {
+                    ...hub,
+                    WORKFLOWS_SANDBOX_SENDER_ENABLED: true,
+                    WORKFLOWS_SANDBOX_EMAIL_TEST_URL: workerUrl,
+                    WORKFLOWS_SANDBOX_EMAIL_TEST_JWT_SECRET: workerSecret,
+                },
+                cdpDeps,
+                { hogQueue: createMockJobQueue(), hogflowQueue: createMockJobQueue() }
+            )
+            sandboxApp = setupExpressApp()
+            sandboxApp.use('/', sandboxApi.router())
+            sandboxServer = sandboxApp.listen(0, () => {})
+        })
+
+        afterAll(() => {
+            sandboxServer.close()
+        })
+
+        it('sends a test of an unsaved workflow to the test sender worker as workflow new', async () => {
+            mockInternalFetch.mockClear()
+            mockInternalFetch.mockResolvedValueOnce({
+                status: 200,
+                headers: {},
+                json: () => Promise.resolve({ status: 'accepted', message_id: 'test-message' }),
+                text: () => Promise.resolve(''),
+                dump: () => Promise.resolve(),
+            })
+
+            const res = await supertest(sandboxApp)
+                .post(`/api/projects/${team.id}/hog_flows/new/invocations`)
+                .send({
+                    globals,
+                    mock_async_functions: false,
+                    current_action_id: 'email_node',
+                    configuration: {
+                        name: 'Unsaved flow with a test sender email',
+                        actions: [
+                            {
+                                id: 'trigger_node',
+                                name: 'Trigger',
+                                type: 'trigger',
+                                config: { type: 'event', filters: {} },
+                            },
+                            {
+                                id: 'email_node',
+                                name: 'Email',
+                                type: 'email_sandbox',
+                                config: {
+                                    inputs: {
+                                        email: {
+                                            templating: 'liquid',
+                                            value: {
+                                                to: { email: 'member@example.com' },
+                                                subject: 'Hi',
+                                                text: 'Hello',
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                            { id: 'exit_node', name: 'Exit', type: 'exit', config: {} },
+                        ],
+                        edges: [
+                            { from: 'trigger_node', to: 'email_node', type: 'continue' },
+                            { from: 'email_node', to: 'exit_node', type: 'continue' },
+                        ],
+                    },
+                })
+
+            expect(res.status).toEqual(200)
+            expect(res.body).toMatchObject({ status: 'success', errors: [] })
+            const workerCalls = mockInternalFetch.mock.calls.filter(([url]) => String(url).startsWith(workerUrl))
+            expect(workerCalls).toHaveLength(1)
+            const [url, request] = workerCalls[0] as [string, { headers: Record<string, string>; body: string }]
+            expect(url).toEqual(`${workerUrl}/api/projects/${team.id}/sandbox_email/test_send`)
+            expect(parseJSON(request.body)).toMatchObject({ hog_flow_id: 'new', action_id: 'email_node' })
+            const workerJwt = new ScopedServiceJwt(PosthogJwtAudience.WORKFLOWS_SANDBOX_EMAIL_TEST, workerSecret)
+            expect(workerJwt.verify(request.headers.Authorization.replace('Bearer ', ''))).toMatchObject({
+                team_id: team.id,
+                hog_flow_id: 'new',
+            })
+        })
     })
 
     describe('batch hogflow invocations', () => {
