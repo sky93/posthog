@@ -819,6 +819,18 @@ def _fts_safe_token(token: str) -> str:
     return f'"{cleaned}"'
 
 
+def _expand_index_subtokens(text: str) -> str:
+    camel_split = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    de_dollar = camel_split.replace("$", " ")
+    snake_words = de_dollar.replace("_", " ").replace("-", " ")
+    suffix_pairs: list[str] = []
+    for ident in re.findall(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+", de_dollar):
+        parts = ident.split("_")
+        for idx in range(1, len(parts)):
+            suffix_pairs.append("_".join(parts[idx:]))
+    return f"{text} {camel_split} {de_dollar} {snake_words} {' '.join(suffix_pairs)}"
+
+
 class FactsSearchIndex:
     """Ephemeral SQLite FTS5 lexical and exact-identifier search over product facts."""
 
@@ -847,7 +859,9 @@ class FactsSearchIndex:
             symbols = " ".join(p.symbol.replace(".", " ") + " " + p.symbol for p in fact.pins)
             paths = " ".join(p.path for p in fact.pins)
             quotes = " ".join(p.quote for p in fact.pins)
-            norm_blob = _normalize_grouped_numbers(f"{fact.code} {symbols} {paths} {fact.summary} {quotes}")
+            norm_blob = _expand_index_subtokens(
+                _normalize_grouped_numbers(f"{fact.code} {symbols} {paths} {fact.summary} {quotes}")
+            )
             rows.append((fact.code, fact.surface.lower(), symbols, paths, fact.summary, quotes, norm_blob))
         if rows:
             idx._conn.executemany(
