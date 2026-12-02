@@ -17,13 +17,17 @@ import { destinationMessageAction } from 'products/alerts/frontend/components/de
 import { QuillAlertNotificationDestinationEditor } from 'products/alerts/frontend/components/QuillAlertNotificationDestinationEditor'
 import { PlatformAlertDestinationTypeEnumApi } from 'products/alerts_platform/frontend/generated/api.schemas'
 
+import { AlertRecipientInput } from './AlertRecipientInput'
 import {
     AlertDestinationEntry,
     DESTINATION_TYPE_OPTIONS,
     describeDestination,
     describePendingDestination,
+    isNativeRecipientDestination,
+    supportsNativeRecipientDestinations,
 } from './platformAlertDestinations'
 import { PlatformAlertDestinationsLogicProps, platformAlertDestinationsLogic } from './platformAlertDestinationsLogic'
+import { QuillAlertRecipientInput } from './QuillAlertRecipientInput'
 
 export interface PlatformAlertNotificationsProps extends PlatformAlertDestinationsLogicProps {
     section?: AlertNotificationDestinationEditorProps<string>['section']
@@ -70,6 +74,11 @@ export function PlatformAlertNotifications({
         pagerDutyRoutingKey,
         pagerDutySeverity,
         pagerDutyRegion,
+        emailUserIds,
+        emailRoleIds,
+        inAppUserIds,
+        inAppRoleIds,
+        recipientError,
         addDisabledReason,
     } = useValues(logic)
     const {
@@ -84,6 +93,10 @@ export function PlatformAlertNotifications({
         setPagerDutyRoutingKey,
         setPagerDutySeverity,
         setPagerDutyRegion,
+        setEmailUserIds,
+        setEmailRoleIds,
+        setInAppUserIds,
+        setInAppRoleIds,
         loadIntegrations,
         loadDestinations,
         setSelectedSlackIntegrationId,
@@ -131,6 +144,39 @@ export function PlatformAlertNotifications({
         onRemove: () => removePendingDestination(index),
     }))
 
+    const nativeRecipientsSupported = supportsNativeRecipientDestinations(sourceKind, api)
+    const RecipientInput = quillSurface ? QuillAlertRecipientInput : AlertRecipientInput
+    let recipientInput: AlertNotificationDestinationEditorProps<PlatformAlertDestinationTypeEnumApi>['recipientInput']
+    if (nativeRecipientsSupported && selectedType === PlatformAlertDestinationTypeEnumApi.Email) {
+        recipientInput = (addButton) => (
+            <RecipientInput
+                label="Email recipients"
+                help="Only project members who can view Error tracking receive email. Role recipients update as members change."
+                value={{ userIds: emailUserIds, roleIds: emailRoleIds }}
+                onChange={({ userIds, roleIds }) => {
+                    setEmailUserIds(userIds)
+                    setEmailRoleIds(roleIds)
+                }}
+                error={emailUserIds.length || emailRoleIds.length ? recipientError : undefined}
+                addButton={addButton}
+            />
+        )
+    } else if (nativeRecipientsSupported && selectedType === PlatformAlertDestinationTypeEnumApi.InApp) {
+        recipientInput = (addButton) => (
+            <RecipientInput
+                label="In-app recipients"
+                help="Choose project members or roles. Recipients need Error tracking access and enabled in-app notifications."
+                value={{ userIds: inAppUserIds, roleIds: inAppRoleIds }}
+                onChange={({ userIds, roleIds }) => {
+                    setInAppUserIds(userIds)
+                    setInAppRoleIds(roleIds)
+                }}
+                error={inAppUserIds.length || inAppRoleIds.length ? recipientError : undefined}
+                addButton={addButton}
+            />
+        )
+    }
+
     if (section === 'list' && !destinationsLoading && !destinationsLoadFailed && !existing.length && !pending.length) {
         return null
     }
@@ -150,7 +196,9 @@ export function PlatformAlertNotifications({
                 : 'Added when you create the alert',
         },
         notificationType: {
-            options: typeOptions,
+            options: nativeRecipientsSupported
+                ? typeOptions
+                : typeOptions.filter(({ value }) => !isNativeRecipientDestination(value)),
             value: selectedType,
             onChange: setSelectedType,
         },
@@ -177,6 +225,7 @@ export function PlatformAlertNotifications({
                       onRegionChange: setPagerDutyRegion,
                   }
                 : undefined,
+        recipientInput,
         add: {
             onClick: () => {
                 if (!addDisabledReason) {

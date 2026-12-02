@@ -153,6 +153,7 @@ export interface AlertNotificationDestinationEditorProps<NotificationType extend
         onChange: (value: string) => void
     }
     pagerduty?: AlertNotificationPagerDutyInput
+    recipientInput?: (addButton: ReactNode) => ReactNode
     add: {
         onClick: () => void
         disabledReason?: string
@@ -327,6 +328,7 @@ export function AlertNotificationDestinationEditor<NotificationType extends stri
     slack,
     url,
     pagerduty,
+    recipientInput,
     add,
     section,
 }: AlertNotificationDestinationEditorProps<NotificationType>): JSX.Element {
@@ -359,7 +361,7 @@ export function AlertNotificationDestinationEditor<NotificationType extends stri
         </LemonButton>
     )
     const addDestinationButtonIsInline =
-        notificationType.value === slack.notificationType || Boolean(url) || Boolean(pagerduty)
+        notificationType.value === slack.notificationType || Boolean(url || pagerduty || recipientInput)
     const addOnEnter = (event: KeyboardEvent<HTMLInputElement>): void => addDestinationOnEnter(event, add)
 
     let slackDestinationInput: JSX.Element | null = null
@@ -512,6 +514,8 @@ export function AlertNotificationDestinationEditor<NotificationType extends stri
                         </div>
                     </div>
                 ) : null}
+
+                {recipientInput?.(addDestinationButton)}
 
                 {!addDestinationButtonIsInline ? addDestinationButton : null}
             </div>
