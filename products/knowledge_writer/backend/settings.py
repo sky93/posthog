@@ -14,6 +14,7 @@ class WriterSettings:
     docs_repository: str
     source_repositories: tuple[str, ...]
     docs_paths: tuple[str, ...]
+    facts_repository: str | None = None
 
 
 @frozen
@@ -65,10 +66,12 @@ def writer_settings() -> WriterSettings | None:
         return None
     if not is_writer_enabled(team_id):
         return None
+    facts_repository = get_from_env("KNOWLEDGE_WRITER_FACTS_REPOSITORY", optional=True)
     return WriterSettings(
         team_id=team_id,
         user_id=user_id,
         docs_repository=docs_repository,
         source_repositories=source_repositories(),
         docs_paths=docs_paths(),
+        facts_repository=facts_repository.strip() if facts_repository and facts_repository.strip() else None,
     )

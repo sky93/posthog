@@ -15,6 +15,7 @@ GRAPHQL_TIMEOUT_SECONDS = 60
 COMMIT_TIMEOUT_SECONDS = 60
 BASE_TREE_BATCH_PATHS = 100
 MAX_REFUSAL_CHARACTERS = 300
+LARGE_BLOB_THRESHOLD_BYTES = 1_048_576
 
 DEFAULT_BRANCH_HEAD_QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { target { oid } } }
@@ -176,7 +177,10 @@ def build_commit(
         "POST",
         f"/repos/{docs_repository}/git/trees",
         endpoint="/repos/{owner}/{repo}/git/trees",
-        json_body={"base_tree": base_commit.json()["tree"]["sha"], "tree": tree_entries(change)},
+        json_body={
+            "base_tree": base_commit.json()["tree"]["sha"],
+            "tree": tree_entries(change, github, docs_repository),
+        },
         timeout=COMMIT_TIMEOUT_SECONDS,
         retry_transient=True,
     )
@@ -196,11 +200,34 @@ def build_commit(
     return DocsCommit(sha=str(commit.json()["sha"]), tree_sha=tree_sha, base_sha=base_sha)
 
 
-def tree_entries(change: WriterChange) -> list[dict[str, str | None]]:
-    written: list[dict[str, str | None]] = [
-        {"path": path, "mode": REGULAR_FILE_TREE_MODE, "type": "blob", "content": content.decode("utf-8")}
-        for path, content in change.written.items()
-    ]
+def _upload_large_blob(github: GitHubIntegration, docs_repository: str, content: bytes) -> str:
+    created = github.api_request(
+        "POST",
+        f"/repos/{docs_repository}/git/blobs",
+        endpoint="/repos/{owner}/{repo}/git/blobs",
+        json_body={"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"},
+        timeout=COMMIT_TIMEOUT_SECONDS,
+        retry_transient=True,
+    )
+    if created.status_code != 201:
+        raise DocsCommitFailed(f"knowledge writer could not upload a large git blob: {created.status_code}")
+    return str(created.json()["sha"])
+
+
+def tree_entries(
+    change: WriterChange,
+    github: GitHubIntegration | None = None,
+    docs_repository: str = "",
+) -> list[dict[str, str | None]]:
+    written: list[dict[str, str | None]] = []
+    for path, content in change.written.items():
+        if github is not None and docs_repository and len(content) > LARGE_BLOB_THRESHOLD_BYTES:
+            blob_sha = _upload_large_blob(github, docs_repository, content)
+            written.append({"path": path, "mode": REGULAR_FILE_TREE_MODE, "type": "blob", "sha": blob_sha})
+        else:
+            written.append(
+                {"path": path, "mode": REGULAR_FILE_TREE_MODE, "type": "blob", "content": content.decode("utf-8")}
+            )
     deleted: list[dict[str, str | None]] = [
         {"path": path, "mode": REGULAR_FILE_TREE_MODE, "type": "blob", "sha": None} for path in change.deleted
     ]
