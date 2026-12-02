@@ -1,3 +1,4 @@
+import { combineUrl } from 'kea-router'
 import posthog from 'posthog-js'
 import { useState } from 'react'
 
@@ -24,10 +25,12 @@ const LANGUAGES: Record<SendFromCodeSdk, Language> = {
 
 export function SendFromCodeSnippet({
     from,
+    templateKey,
     surface,
 }: {
     from: string | null
-    surface: SendFromCodeSurface
+    templateKey?: string
+    surface: SendFromCodeSurface | 'code_email'
 }): JSX.Element {
     const target = useSendFromCodeTarget()
     const [sdk, setSdk] = useState<SendFromCodeSdk>('node')
@@ -35,6 +38,7 @@ export function SendFromCodeSnippet({
         ...target,
         projectToken: target.projectToken ?? '<ph_project_api_key>',
         from,
+        templateKey,
     })
 
     return (
@@ -68,12 +72,15 @@ export function SendFromCodeSnippet({
                 {snippet.code}
             </CodeSnippet>
             <p className="m-0 text-xs text-secondary">
-                Use a <Link to={urls.settings('environment-secret-api-keys')}>project secret API key</Link> with the{' '}
-                <code>transactional_email:write</code> scope, and keep it on your server. The template key names the
-                email: each key shows up in Transactional emails with its own metrics. The idempotency key stops one
-                email from going out twice. Use a new key for each email. Once PostHog accepts a send, it retries
-                delivery itself. When the call gets no answer, or an error that says to retry, send it again within 24
-                hours with the same key.
+                Use a{' '}
+                <Link to={combineUrl(urls.settings('project-secret-api-keys'), { preset: 'transactional_email' }).url}>
+                    project secret API key
+                </Link>{' '}
+                with the <code>transactional_email:write</code> scope, and keep it on your server. The template key
+                names the email: each key shows up in Transactional emails with its own metrics. The idempotency key
+                stops one email from going out twice. Use a new key for each email. Once PostHog accepts a send, it
+                retries delivery itself. When the call gets no answer, or an error that says to retry, send it again
+                within 24 hours with the same key.
             </p>
         </div>
     )
