@@ -50,8 +50,18 @@ def is_safe_value(value: str) -> bool:
     return _SAFE_VALUE_RE.fullmatch(value) is not None
 
 
-def edit(text: str, *, assign: Mapping[str, str], disable: Collection[str], disable_marker: str, header: str) -> str:
+def edit(
+    text: str,
+    *,
+    assign: Mapping[str, str],
+    disable: Collection[str],
+    remove: Collection[str],
+    disable_marker: str,
+    header: str,
+) -> str:
     assert not set(assign) & set(disable)
+    assert not set(assign) & set(remove)
+    assert not set(disable) & set(remove)
     for value in assign.values():
         assert is_safe_value(value), "values are written unquoted, so they must not need quoting"
 
@@ -64,7 +74,9 @@ def edit(text: str, *, assign: Mapping[str, str], disable: Collection[str], disa
         if match is None:
             continue
         key = match.group("key")
-        if key in assign:
+        if key in remove:
+            lines[index] = ""
+        elif key in assign:
             lines[index] = f"{match.group('prefix')}{key}={assign[key]}{ending}"
             missing.pop(key, None)
         elif key in disable:
